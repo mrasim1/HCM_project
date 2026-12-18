@@ -343,6 +343,7 @@ const Store = (() => {
   Store.ready = Store.load().catch((error) => {
     console.error("HCM could not load data:", error);
     Store.session = null;
+    Store.loadError = error;
 
     // On the login page just show the login form. On every other page
     // show the real error and stop, instead of bouncing back to login.
