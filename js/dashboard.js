@@ -2,6 +2,19 @@ const today = new Date().toLocaleDateString("en-CA");
 
 function requireRole(role) {
   if (!Store.session || Store.session.role !== role) {
+    try {
+      sessionStorage.setItem(
+        "hcm_bounce",
+        "Page " +
+          window.location.pathname.split("/").pop() +
+          " needs role '" +
+          role +
+          "' but " +
+          (Store.session
+            ? "you are '" + Store.session.role + "'."
+            : "no session was found."),
+      );
+    } catch (error) {}
     window.location.href = "index.html";
     return false;
   }
