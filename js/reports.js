@@ -1,4 +1,5 @@
 (() => {
+  Store.ready.then(() => {
   if (!document.getElementById("payrollMonth") || !requireRole("admin")) return;
 
   const $ = (id) => document.getElementById(id);
@@ -123,19 +124,22 @@
         paid ? "Undo paid" : "Mark paid",
       );
       payBtn.type = "button";
-      payBtn.addEventListener("click", () => {
-        let list = Storage.get("hcm_payments", []).filter(
-          (p) => !(p.employeeId === user.id && p.month === month),
-        );
-        if (!paid) {
-          list.push({
-            employeeId: user.id,
-            month,
-            paidOn: P.fmtDate(new Date()),
-            amount: Math.round(r.net),
-          });
+      payBtn.addEventListener("click", async () => {
+        payBtn.disabled = true;
+        try {
+          if (paid) {
+            await Store.undoPaid(paid.id);
+          } else {
+            await Store.markPaid({
+              employeeId: user.id,
+              month,
+              paidOn: P.fmtDate(new Date()),
+              amount: Math.round(r.net),
+            });
+          }
+        } catch (error) {
+          alert("Could not update payment: " + error.message);
         }
-        Storage.set("hcm_payments", list);
         renderPayroll();
       });
 
@@ -293,4 +297,6 @@
 
   renderPayroll();
   renderAttendance();
+  });
+})();
 })();
