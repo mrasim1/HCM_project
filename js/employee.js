@@ -7,12 +7,11 @@ function getLocalDate() {
   return `${year}-${month}-${day}`;
 }
 
-if (document.getElementById("checkInBtn") && requireRole("employee")) {
-  const currentUser = Storage.get("hcm_users", []).find(
-    (user) => user.id === session.userId,
-  );
+Store.ready.then(() => {
+  if (!document.getElementById("checkInBtn") || !requireRole("employee")) return;
 
-  const company = Storage.get("hcm_company", {});
+  const currentUser = Store.me;
+  const company = Store.company;
   const statusText = document.getElementById("attendanceStatus");
   const checkInBtn = document.getElementById("checkInBtn");
   const checkOutBtn = document.getElementById("checkOutBtn");
@@ -22,7 +21,7 @@ if (document.getElementById("checkInBtn") && requireRole("employee")) {
     "Welcome, " + currentUser.name;
 
   function getMyRecords() {
-    return Storage.get("hcm_attendance", []).filter(
+    return Store.attendance.filter(
       (record) => record.employeeId === currentUser.id,
     );
   }
@@ -53,6 +52,7 @@ if (document.getElementById("checkInBtn") && requireRole("employee")) {
     historyBox.replaceChildren();
 
     records
+      .slice()
       .sort((a, b) => b.date.localeCompare(a.date))
       .forEach((item) => {
         const row = document.createElement("p");
@@ -75,19 +75,15 @@ if (document.getElementById("checkInBtn") && requireRole("employee")) {
     }
   }
 
-  checkInBtn.addEventListener("click", () => {
-    const records = Storage.get("hcm_attendance", []);
+  checkInBtn.addEventListener("click", async () => {
     const today = getLocalDate();
 
-    if (
-      records.some(
-        (record) =>
-          record.employeeId === currentUser.id && record.date === today,
-      )
-    ) {
+    if (getMyRecords().some((record) => record.date === today)) {
       statusText.textContent = "You have already checked in today.";
       return;
     }
+
+    checkInBtn.disabled = true;
 
     const now = new Date();
     const time = now.toTimeString().slice(0, 5);
@@ -102,27 +98,26 @@ if (document.getElementById("checkInBtn") && requireRole("employee")) {
 
     const status = currentMinutes > startMinutes + grace ? "late" : "present";
 
-    records.push({
-      id: Date.now(),
-      employeeId: currentUser.id,
-      date: today,
-      checkIn: time,
-      checkOut: "",
-      status,
-      late: status === "late",
-    });
+    try {
+      await Store.addAttendance({
+        date: today,
+        checkIn: time,
+        status,
+        late: status === "late",
+      });
+    } catch (error) {
+      statusText.textContent = "Could not save check-in: " + error.message;
+      checkInBtn.disabled = false;
+      return;
+    }
 
-    Storage.set("hcm_attendance", records);
     renderAttendance();
   });
 
-  checkOutBtn.addEventListener("click", () => {
-    const records = Storage.get("hcm_attendance", []);
+  checkOutBtn.addEventListener("click", async () => {
     const today = getLocalDate();
 
-    const record = records.find(
-      (item) => item.employeeId === currentUser.id && item.date === today,
-    );
+    const record = getMyRecords().find((item) => item.date === today);
 
     if (!record || !record.checkIn || record.checkOut) {
       statusText.textContent =
@@ -130,25 +125,39 @@ if (document.getElementById("checkInBtn") && requireRole("employee")) {
       return;
     }
 
-    const now = new Date();
+    checkOutBtn.disabled = true;
 
-    record.checkOut = now.toTimeString().slice(0, 5);
+    const now = new Date();
+    const checkOut = now.toTimeString().slice(0, 5);
 
     const [inHour, inMinute] = record.checkIn.split(":").map(Number);
-    const [outHour, outMinute] = record.checkOut.split(":").map(Number);
+    const [outHour, outMinute] = checkOut.split(":").map(Number);
 
-    const hoursWorked =
-      (outHour * 60 + outMinute - inHour * 60 - inMinute) / 60;
+    const hoursWorked = Math.max(
+      0,
+      (outHour * 60 + outMinute - inHour * 60 - inMinute) / 60,
+    );
 
-    record.hoursWorked = Math.max(0, hoursWorked);
+    const patch = { checkOut, hoursWorked };
+    if (hoursWorked < 5) patch.status = "half day";
 
-    if (record.hoursWorked < 5) {
-      record.status = "half day";
+    try {
+      await Store.updateAttendance(record.id, patch);
+    } catch (error) {
+      statusText.textContent = "Could not save check-out: " + error.message;
+      checkOutBtn.disabled = false;
+      return;
     }
 
-    Storage.set("hcm_attendance", records);
     renderAttendance();
   });
+
+  function getDateString(date) {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, "0");
+    const d = String(date.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
 
   document
     .getElementById("employeeHelperForm")
@@ -187,12 +196,5 @@ if (document.getElementById("checkInBtn") && requireRole("employee")) {
       document.getElementById("employeeAnswer").textContent = answer;
     });
 
-  function getDateString(date) {
-    const y = date.getFullYear();
-    const m = String(date.getMonth() + 1).padStart(2, "0");
-    const d = String(date.getDate()).padStart(2, "0");
-    return `${y}-${m}-${d}`;
-  }
-
   renderAttendance();
-}
+});
