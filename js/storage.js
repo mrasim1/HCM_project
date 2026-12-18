@@ -191,7 +191,7 @@ const Store = (() => {
 
     // Calls the secure Edge Function (setup / create / update / delete)
     async fn(action, payload = {}) {
-      const { data, error } = await db().functions.invoke("hcm-admin", {
+      const { data, error } = await db().functions.invoke("hyper-function", {
         body: { action, ...payload },
       });
       if (error) {
