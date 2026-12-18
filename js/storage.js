@@ -5,6 +5,11 @@
 // Pages other than index.html do not load Supabase themselves,
 // so this loads the library and the client when they are missing.
 (function loadSupabase() {
+  // document.write is only safe while the page is still being parsed.
+  // Pages that load scripts with "defer" must list the Supabase scripts
+  // themselves (see admin.html).
+  if (document.readyState !== "loading") return;
+
   if (!window.supabase) {
     document.write(
       '<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"><\/script>',
