@@ -1,27 +1,15 @@
 const today = new Date().toLocaleDateString("en-CA");
-const session = Storage.get("hcm_session");
-const allUsers = Storage.get("hcm_users", []);
 
 function requireRole(role) {
-  if (!session || session.role !== role) {
+  if (!Store.session || Store.session.role !== role) {
     window.location.href = "index.html";
     return false;
   }
-
-  const currentUser = allUsers.find((user) => user.id === session.userId);
-
-  if (!currentUser) {
-    Storage.remove("hcm_session");
-    window.location.href = "index.html";
-    return false;
-  }
-
   return true;
 }
 
 function logout() {
-  Storage.remove("hcm_session");
-  window.location.href = "index.html";
+  Store.logout();
 }
 
 const logoutBtn = document.getElementById("logoutBtn");
@@ -31,7 +19,9 @@ if (logoutBtn) {
 }
 
 // ADMIN DASHBOARD
-if (document.getElementById("employeeForm") && requireRole("admin")) {
+Store.ready.then(() => {
+  if (!document.getElementById("employeeForm") || !requireRole("admin")) return;
+
   const company = Storage.get("hcm_company", { name: "HCM Lite" });
 
   document.getElementById("companyTitle").textContent =
@@ -63,9 +53,7 @@ if (document.getElementById("employeeForm") && requireRole("admin")) {
   });
 
   function getEmployees() {
-    return Storage.get("hcm_users", []).filter(
-      (user) => user.role === "employee",
-    );
+    return Store.users.filter((user) => user.role === "employee");
   }
 
   function renderEmployees(search = "") {
@@ -73,7 +61,7 @@ if (document.getElementById("employeeForm") && requireRole("admin")) {
 
     const employees = getEmployees().filter((user) =>
       [user.name, user.email, user.department].some((value) =>
-        value.toLowerCase().includes(query),
+        String(value || "").toLowerCase().includes(query),
       ),
     );
 
@@ -137,40 +125,22 @@ if (document.getElementById("employeeForm") && requireRole("admin")) {
       removeBtn.className = "btn-out";
       removeBtn.textContent = "Delete Employee";
 
-      removeBtn.addEventListener("click", () => {
+      removeBtn.addEventListener("click", async () => {
         if (!confirm("Delete " + employee.name + "?")) return;
 
-        Storage.set(
-          "hcm_users",
-          Storage.get("hcm_users", []).filter(
-            (user) => user.id !== employee.id,
-          ),
-        );
+        removeBtn.disabled = true;
+        adminMessage.textContent = "Deleting...";
 
-        Storage.set(
-          "hcm_attendance",
-          Storage.get("hcm_attendance", []).filter(
-            (record) => record.employeeId !== employee.id,
-          ),
-        );
-
-        Storage.set(
-          "hcm_leaves",
-          Storage.get("hcm_leaves", []).filter(
-            (leave) => leave.employeeId !== employee.id,
-          ),
-        );
-
-        Storage.set(
-          "hcm_payments",
-          Storage.get("hcm_payments", []).filter(
-            (payment) => payment.employeeId !== employee.id,
-          ),
-        );
-
-        renderEmployees(searchInput.value);
-        updateStats();
-        adminMessage.textContent = "Employee deleted.";
+        try {
+          await Store.fn("delete", { id: employee.id });
+          await Store.reloadAll();
+          renderEmployees(searchInput.value);
+          updateStats();
+          adminMessage.textContent = "Employee deleted.";
+        } catch (error) {
+          removeBtn.disabled = false;
+          adminMessage.textContent = "Error: " + error.message;
+        }
       });
 
       actions.append(editBtn, removeBtn);
@@ -181,11 +151,9 @@ if (document.getElementById("employeeForm") && requireRole("admin")) {
 
   function updateStats() {
     const employees = getEmployees();
-    const records = Storage.get("hcm_attendance", []).filter(
-      (record) => record.date === today,
-    );
+    const records = Store.attendance.filter((record) => record.date === today);
 
-    const onLeave = Storage.get("hcm_leaves", []).filter(
+    const onLeave = Store.leaves.filter(
       (leave) =>
         leave.status === "approved" && leave.from <= today && leave.to >= today,
     );
@@ -203,7 +171,7 @@ if (document.getElementById("employeeForm") && requireRole("admin")) {
     document.getElementById("leaveCount").textContent = onLeave.length;
   }
 
-  employeeForm.addEventListener("submit", (event) => {
+  employeeForm.addEventListener("submit", async (event) => {
     event.preventDefault();
 
     const name = $("empName").value.trim();
@@ -215,9 +183,7 @@ if (document.getElementById("employeeForm") && requireRole("admin")) {
     const bankName = $("empBank").value.trim();
     const accountNo = $("empAccount").value.trim();
 
-    const users = Storage.get("hcm_users", []);
-
-    if (users.some((user) => user.email === email && user.id !== editId)) {
+    if (Store.users.some((user) => user.email === email && user.id !== editId)) {
       adminMessage.textContent = "This email is already registered.";
       return;
     }
@@ -250,27 +216,32 @@ if (document.getElementById("employeeForm") && requireRole("admin")) {
       accountNo,
     };
 
-    if (editId) {
-      const employee = users.find((user) => user.id === editId);
-      Object.assign(employee, details);
-      if (password) Auth.setPassword(employee, password);
-      adminMessage.textContent = "Employee updated.";
-    } else {
-      const employee = { id: Date.now(), role: "employee", ...details };
-      Auth.setPassword(employee, password);
-      users.push(employee);
-      adminMessage.textContent =
-        "Employee added. Their login account is ready.";
+    $("empSubmit").disabled = true;
+    adminMessage.textContent = "Saving...";
+
+    try {
+      if (editId) {
+        await Store.fn("update", { id: editId, ...details, password });
+        adminMessage.textContent = "Employee updated.";
+      } else {
+        await Store.fn("create", { ...details, password });
+        adminMessage.textContent =
+          "Employee added. Their login account is ready.";
+      }
+
+      await Store.reloadAll();
+
+      editId = null;
+      employeeForm.reset();
+      setMode();
+
+      renderEmployees(searchInput.value);
+      updateStats();
+    } catch (error) {
+      adminMessage.textContent = "Error: " + error.message;
+    } finally {
+      $("empSubmit").disabled = false;
     }
-
-    Storage.set("hcm_users", users);
-
-    editId = null;
-    employeeForm.reset();
-    setMode();
-
-    renderEmployees(searchInput.value);
-    updateStats();
   });
 
   searchInput.addEventListener("input", () => {
@@ -285,9 +256,7 @@ if (document.getElementById("employeeForm") && requireRole("admin")) {
       .value.toLowerCase();
 
     const employees = getEmployees();
-    const records = Storage.get("hcm_attendance", []).filter(
-      (record) => record.date === today,
-    );
+    const records = Store.attendance.filter((record) => record.date === today);
 
     let answer =
       "Try asking how many employees we have, who is late, or who is on leave today.";
@@ -299,7 +268,7 @@ if (document.getElementById("employeeForm") && requireRole("admin")) {
       answer =
         late.length + " employee attendance record(s) are marked late today.";
     } else if (question.includes("leave")) {
-      const leaves = Storage.get("hcm_leaves", []).filter(
+      const leaves = Store.leaves.filter(
         (leave) =>
           leave.status === "approved" &&
           leave.from <= today &&
@@ -317,4 +286,4 @@ if (document.getElementById("employeeForm") && requireRole("admin")) {
   setMode();
   renderEmployees();
   updateStats();
-}
+});
