@@ -52,6 +52,4 @@
       msg.textContent = "Password changed successfully.";
     });
   });
-})();ord changed successfully.";
-  });
 })();
