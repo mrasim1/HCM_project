@@ -321,9 +321,36 @@ const Store = (() => {
     },
   };
 
+  function showLoadError(error) {
+    const box = document.createElement("div");
+    box.style.cssText =
+      "background:#fef2f2;color:#991b1b;border:1px solid #fecaca;" +
+      "padding:16px;margin:16px;border-radius:10px;font:15px/1.5 sans-serif";
+    box.textContent =
+      "Could not load your data: " +
+      (error && error.message ? error.message : String(error)) +
+      " — please send this message to your developer. ";
+
+    const out = document.createElement("button");
+    out.type = "button";
+    out.textContent = "Log out";
+    out.addEventListener("click", () => Store.logout());
+    box.append(out);
+
+    document.body.prepend(box);
+  }
+
   Store.ready = Store.load().catch((error) => {
     console.error("HCM could not load data:", error);
     Store.session = null;
+
+    // On the login page just show the login form. On every other page
+    // show the real error and stop, instead of bouncing back to login.
+    const onLoginPage = /(\/|index\.html)$/.test(window.location.pathname);
+    if (onLoginPage) return;
+
+    showLoadError(error);
+    return new Promise(() => {});
   });
 
   return Store;
