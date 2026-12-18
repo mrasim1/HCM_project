@@ -7,44 +7,72 @@ function showMessage(text, type = "") {
   message.className = type;
 }
 
-// Already logged in? Go straight to the right dashboard.
-(function () {
-  const active = Storage.get("hcm_session");
-  const users = Storage.get("hcm_users", []);
-
-  if (active && users.some((user) => user.id === active.userId)) {
-    window.location.replace(
-      active.role === "admin" ? "admin.html" : "employee.html",
-    );
-  }
-})();
-
-function initializeApp() {
-  const company = Storage.get("hcm_company");
-  const users = Storage.get("hcm_users", []);
-
-  if (!company || users.length === 0) {
-    setupForm.classList.remove("hidden");
-    loginForm.classList.add("hidden");
-  } else {
-    setupForm.classList.add("hidden");
-    loginForm.classList.remove("hidden");
-  }
+function show(element, on) {
+  element.style.display = on ? "" : "none";
 }
 
-// First-time company setup
-setupForm.addEventListener("submit", function (event) {
+// Login is always the default screen.
+setupForm.classList.add("hidden");
+loginForm.classList.remove("hidden");
+
+let needsSetup = false;
+
+const setupBtn = document.createElement("button");
+setupBtn.type = "button";
+setupBtn.className = "btn-ghost";
+setupBtn.textContent = "First-time company setup";
+show(setupBtn, false);
+loginForm.after(setupBtn);
+
+const backBtn = document.createElement("button");
+backBtn.type = "button";
+backBtn.className = "btn-ghost";
+backBtn.textContent = "Back to login";
+show(backBtn, false);
+setupForm.after(backBtn);
+
+function showSetup(on) {
+  setupForm.classList.toggle("hidden", !on);
+  loginForm.classList.toggle("hidden", on);
+  show(backBtn, on);
+  show(setupBtn, !on && needsSetup);
+  showMessage("");
+}
+
+setupBtn.addEventListener("click", () => showSetup(true));
+backBtn.addEventListener("click", () => showSetup(false));
+
+function goToDashboard(role) {
+  window.location.replace(role === "admin" ? "admin.html" : "employee.html");
+}
+
+Store.ready.then(async () => {
+  // Already logged in? Go straight to the right dashboard.
+  if (Store.session) {
+    goToDashboard(Store.session.role);
+    return;
+  }
+
+  // The setup button only appears while no company exists yet.
+  try {
+    const result = await Store.fn("status");
+    needsSetup = Boolean(result && result.needsSetup);
+    show(setupBtn, needsSetup);
+  } catch (error) {
+    console.error("Could not check setup status:", error);
+  }
+});
+
+// First-time company setup (only works while no company exists)
+setupForm.addEventListener("submit", async function (event) {
   event.preventDefault();
 
   const companyName = document.getElementById("companyName").value.trim();
-
   const adminName = document.getElementById("adminName").value.trim();
-
   const adminEmail = document
     .getElementById("adminEmail")
     .value.trim()
     .toLowerCase();
-
   const adminPassword = document.getElementById("adminPassword").value;
 
   if (!companyName || !adminName || !adminEmail || !adminPassword) {
@@ -57,80 +85,67 @@ setupForm.addEventListener("submit", function (event) {
     return;
   }
 
-  const users = Storage.get("hcm_users", []);
+  const button = setupForm.querySelector("button[type=submit]");
+  button.disabled = true;
+  showMessage("Creating company...");
 
-  if (users.some((user) => user.email === adminEmail)) {
-    showMessage("This email is already registered.", "error");
-    return;
+  try {
+    await Store.fn("setup", {
+      companyName,
+      adminName,
+      email: adminEmail,
+      password: adminPassword,
+    });
+
+    needsSetup = false;
+    setupForm.reset();
+    showSetup(false);
+    document.getElementById("email").value = adminEmail;
+    showMessage("Company created successfully! Please log in.", "success");
+  } catch (error) {
+    showMessage(error.message, "error");
+  } finally {
+    button.disabled = false;
   }
-
-  const admin = {
-    id: Date.now(),
-    name: adminName,
-    email: adminEmail,
-    role: "admin",
-    department: "Management",
-    salary: 0,
-  };
-
-  Auth.setPassword(admin, adminPassword);
-
-  Storage.set("hcm_company", {
-    name: companyName,
-    officeStart: "09:00",
-    graceMinutes: 15,
-    leaveQuota: 20,
-    latesPerDeduction: 0,
-    workingDays: [1, 2, 3, 4, 5],
-  });
-
-  Storage.set("hcm_users", [...users, admin]);
-  Storage.set("hcm_attendance", []);
-  Storage.set("hcm_leaves", []);
-  Storage.set("hcm_holidays", []);
-  Storage.set("hcm_payments", []);
-
-  setupForm.reset();
-  initializeApp();
-
-  showMessage("Company created successfully! Please log in.", "success");
 });
 
 // Login for Admin or Employee
-loginForm.addEventListener("submit", function (event) {
+loginForm.addEventListener("submit", async function (event) {
   event.preventDefault();
 
   const email = document.getElementById("email").value.trim().toLowerCase();
-
   const password = document.getElementById("password").value;
+  const button = loginForm.querySelector("button[type=submit]");
 
-  const users = Storage.get("hcm_users", []);
+  button.disabled = true;
+  showMessage("Signing in...");
 
-  const user = users.find(
-    (item) => item.email === email && Auth.verify(item, password),
-  );
+  const { data, error } = await supabaseClient.auth.signInWithPassword({
+    email,
+    password,
+  });
 
-  if (!user) {
+  if (error) {
     showMessage("Invalid email or password.", "error");
+    button.disabled = false;
     return;
   }
 
-  // Upgrade old plain-text passwords to hashed ones.
-  if (user.password) {
-    Auth.setPassword(user, password);
-    Storage.set("hcm_users", users);
+  const { data: profile } = await supabaseClient
+    .from("profiles")
+    .select("role")
+    .eq("id", data.user.id)
+    .maybeSingle();
+
+  if (!profile) {
+    await supabaseClient.auth.signOut();
+    showMessage(
+      "This account has no HCM profile. Please contact your admin.",
+      "error",
+    );
+    button.disabled = false;
+    return;
   }
 
-  Storage.set("hcm_session", {
-    userId: user.id,
-    role: user.role,
-  });
-
-  if (user.role === "admin") {
-    window.location.href = "admin.html";
-  } else {
-    window.location.href = "employee.html";
-  }
+  goToDashboard(profile.role);
 });
-
-initializeApp();
