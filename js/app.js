@@ -46,12 +46,69 @@ function goToDashboard(role) {
   window.location.replace(role === "admin" ? "admin.html" : "employee.html");
 }
 
+function tooManyRedirects() {
+  const now = Date.now();
+  let times = [];
+  try {
+    times = JSON.parse(sessionStorage.getItem("hcm_redirects") || "[]").filter(
+      (t) => now - t < 15000,
+    );
+  } catch (error) {}
+  times.push(now);
+  try {
+    sessionStorage.setItem("hcm_redirects", JSON.stringify(times));
+  } catch (error) {}
+  return times.length > 3;
+}
+
+function showLogoutOption() {
+  const out = document.createElement("button");
+  out.type = "button";
+  out.className = "btn-ghost";
+  out.textContent = "Log out and start again";
+  out.addEventListener("click", async () => {
+    sessionStorage.removeItem("hcm_bounce");
+    sessionStorage.removeItem("hcm_redirects");
+    await supabaseClient.auth.signOut();
+    window.location.reload();
+  });
+  message.after(out);
+}
+
 Store.ready.then(async () => {
-  // Already logged in? Go straight to the right dashboard.
+  let bounce = null;
+  try {
+    bounce = sessionStorage.getItem("hcm_bounce");
+    sessionStorage.removeItem("hcm_bounce");
+  } catch (error) {}
+
+  if (Store.loadError) {
+    showMessage(
+      "Could not load your data: " + (Store.loadError.message || Store.loadError),
+      "error",
+    );
+  }
+
+  // Already logged in? Go straight to the right dashboard,
+  // but never loop: stop and explain if something keeps sending us back.
   if (Store.session) {
+    if (bounce || tooManyRedirects()) {
+      showMessage(
+        "Stopped an endless redirect. " +
+          (bounce || "The dashboard keeps sending you back to login.") +
+          " (Logged in as " +
+          Store.session.role +
+          ")",
+        "error",
+      );
+      showLogoutOption();
+      return;
+    }
     goToDashboard(Store.session.role);
     return;
   }
+
+  if (bounce) showMessage("Sent back to login: " + bounce, "error");
 
   // The setup button only appears while no company exists yet.
   try {
