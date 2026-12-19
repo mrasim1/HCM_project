@@ -4,21 +4,15 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Settings | HCM Lite</title>
-    <script>
-      try {
-        var s = JSON.parse(localStorage.getItem("hcm_session"));
-        if (!s || s.role !== "admin") location.replace("index.html");
-      } catch (e) {
-        location.replace("index.html");
-      }
-    </script>
     <link rel="stylesheet" href="css/style.css" />
-    <script src="js/storage.js" defer></script>
-    <script src="js/nav.js" defer></script>
-    <script src="js/dashboard.js" defer></script>
-    <script src="js/payroll.js" defer></script>
-    <script src="js/settings.js" defer></script>
-    <script src="js/password.js" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
+    <script src="js/supabase.js?v=3" defer></script>
+    <script src="js/storage.js?v=3" defer></script>
+    <script src="js/nav.js?v=3" defer></script>
+    <script src="js/dashboard.js?v=3" defer></script>
+    <script src="js/payroll.js?v=3" defer></script>
+    <script src="js/settings.js?v=3" defer></script>
+    <script src="js/password.js?v=3" defer></script>
   </head>
   <body>
     <div id="nav"></div>
@@ -86,13 +80,14 @@
       </section>
 
       <section class="card">
-        <h2>Backup &amp; Restore</h2>
+        <h2>Backup</h2>
         <p class="subtitle">
-          All data is stored in this browser. Download a backup regularly.
+          Your data is stored safely in the database. You can still download a
+          copy for your own records.
         </p>
         <div class="toolbar">
           <button type="button" id="exportBtn">Download Backup</button>
-          <div>
+          <div hidden>
             <label for="importFile">Restore from backup file</label>
             <input
               type="file"
