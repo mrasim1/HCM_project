@@ -4,23 +4,17 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Employee Portal | HCM Lite</title>
-    <script>
-      try {
-        var s = JSON.parse(localStorage.getItem("hcm_session"));
-        if (!s || s.role !== "employee") location.replace("index.html");
-      } catch (e) {
-        location.replace("index.html");
-      }
-    </script>
     <link rel="stylesheet" href="css/style.css" />
-    <script src="js/storage.js" defer></script>
-    <script src="js/nav.js" defer></script>
-    <script src="js/dashboard.js" defer></script>
-    <script src="js/payroll.js" defer></script>
-    <script src="js/employee.js" defer></script>
-    <script src="js/leave.js" defer></script>
-    <script src="js/salary.js" defer></script>
-    <script src="js/password.js" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
+    <script src="js/supabase.js?v=3" defer></script>
+    <script src="js/storage.js?v=3" defer></script>
+    <script src="js/nav.js?v=3" defer></script>
+    <script src="js/dashboard.js?v=3" defer></script>
+    <script src="js/payroll.js?v=3" defer></script>
+    <script src="js/employee.js?v=3" defer></script>
+    <script src="js/leave.js?v=3" defer></script>
+    <script src="js/salary.js?v=3" defer></script>
+    <script src="js/password.js?v=3" defer></script>
   </head>
   <body>
     <div id="nav"></div>
